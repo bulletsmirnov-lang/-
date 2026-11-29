@@ -66,6 +66,18 @@ input[type=range]::-moz-range-thumb{width:12px;height:9px;background:#7a80a8;bor
 .plbar .b{width:auto;padding:0 5px}
 #plinfo{margin-left:auto;font-family:"Courier New",monospace;color:var(--lcd);font-size:10px}
 #drop{position:fixed;inset:0;background:#00e00022;border:4px dashed #0f0;display:none;align-items:center;justify-content:center;font-size:28px;color:#0f0;z-index:99;pointer-events:none}
+.skinmode #main,.skinmode #eq,.skinmode #pl{display:none!important}
+.skwin{position:absolute;image-rendering:pixelated;user-select:none}
+.skwin *{user-select:none}
+.skwin .sin{position:absolute;left:0;top:0;transform-origin:0 0}
+.skpl{position:absolute;overflow-y:scroll;scrollbar-width:none;cursor:default}
+.skpl::-webkit-scrollbar{width:0}
+.skpl .r{display:flex;justify-content:space-between;white-space:nowrap;height:13px;line-height:13px;font-size:9px;padding:0 2px}
+.skpl .r span:first-child{overflow:hidden;flex:1}
+#skmenu{position:fixed;z-index:9999;background:#14151f;border:1px solid #666;box-shadow:0 4px 16px #000a;font-size:12px;display:none;min-width:190px;padding:2px 0}
+#skmenu div{padding:4px 14px;cursor:pointer;color:#dfe2f5}
+#skmenu div:hover{background:#2f3a82}
+#skmenu hr{border:0;border-top:1px solid #444;margin:2px 0}
 #hint{position:fixed;bottom:8px;left:0;right:0;text-align:center;color:#666b8a;font-size:11px}
 </style>
 </head>
@@ -73,7 +85,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:9px;background:#7a80a8;bor
 
 <!-- MAIN -->
 <div class="win" id="main" style="left:20px;top:20px">
-  <div class="title"><span>WEBAMP</span><div class="tb"><span id="bEqT" title="EQ">E</span><span id="bPlT" title="Playlist">P</span></div></div>
+  <div class="title"><span>WEBAMP</span><div class="tb"><span id="bSkinT" title="Завантажити скін (.wsz)">S</span><span id="bEqT" title="EQ">E</span><span id="bPlT" title="Playlist">P</span></div></div>
   <div class="body">
     <div class="row">
       <div>
@@ -143,7 +155,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:9px;background:#7a80a8;bor
 
 <div id="drop">Перетягніть аудіофайли сюди</div>
 <div id="hint">Z попередній · X грати · C пауза · V стоп · B наступний · ←/→ перемотка · ↑/↓ гучність · пробіл — грати/пауза</div>
-<input type="file" id="fileIn" accept="audio/*,.m3u,.m3u8" multiple hidden>
+<input type="file" id="fileIn" accept="audio/*,.wsz,.zip" multiple hidden>
+<input type="file" id="skIn" accept=".wsz,.zip" hidden>
 <input type="file" id="dirIn" webkitdirectory multiple hidden>
 
 <script>
@@ -262,9 +275,10 @@ $('plSave').onclick=()=>{
 };
 $('plAdd').onclick=$('bOpen').onclick=()=>$('fileIn').click();
 $('plDir').onclick=()=>$('dirIn').click();
-$('fileIn').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+$('fileIn').onchange=e=>{routeFiles(e.target.files);e.target.value=''};
 $('dirIn').onchange=e=>{addFiles([...e.target.files].sort((a,b)=>a.webkitRelativePath.localeCompare(b.webkitRelativePath,undefined,{numeric:true})));e.target.value=''};
 
+function routeFiles(fs){fs=[...fs];const sk=fs.find(f=>/\.(wsz|zip)$/i.test(f.name));if(sk)loadSkinFile(sk);addFiles(fs)}
 /* ---------- transport ---------- */
 function setTitle(t){const m=$('mt');m.textContent=t;mx=0;m.style.transform='';}
 function setState(s){$('state').textContent=s}
@@ -374,7 +388,7 @@ let dc=0;
 addEventListener('dragenter',e=>{e.preventDefault();dc++;$('drop').style.display='flex'});
 addEventListener('dragleave',()=>{if(--dc<=0){dc=0;$('drop').style.display='none'}});
 addEventListener('dragover',e=>e.preventDefault());
-addEventListener('drop',e=>{e.preventDefault();dc=0;$('drop').style.display='none';addFiles(e.dataTransfer.files)});
+addEventListener('drop',e=>{e.preventDefault();dc=0;$('drop').style.display='none';routeFiles(e.dataTransfer.files)});
 
 /* ---------- keyboard ---------- */
 addEventListener('keydown',e=>{
@@ -407,6 +421,273 @@ setInterval(()=>{ // індикатор mono/stereo
   $('stereo').className=audio.paused?'dim':'on';$('mono').className='dim';
 },500);
 drawCurve();renderList();
+</script>
+
+<script>
+/* ================= SKIN ENGINE (класичні .wsz скіни Winamp 2.x) ================= */
+const SK={on:false,url:{},img:{},z:2,upd:[],pos:{},show:{eq:true,pl:true},vc:[],pl:{n:'#00FF00',c:'#FFFFFF',bg:'#000000',sel:'#0000FF',f:'Arial'}};
+const DEF_VC=[[0,0,0],[24,33,41],[239,49,16],[206,41,16],[214,90,0],[214,102,0],[214,115,0],[198,123,8],[222,165,24],[214,181,33],[189,222,41],[148,222,33],[41,206,16],[50,190,16],[57,181,16],[49,156,8],[41,148,0],[24,132,8],[255,255,255],[214,214,222],[181,189,189],[160,170,175],[148,156,165],[150,150,150]];
+SK.vc=DEF_VC.map(c=>`rgb(${c})`);
+async function unzip(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);let e=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-70000);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error('Not a zip');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={};
+  for(let k=0;k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    const meth=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lh=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nl));p+=46+nl+el+cl;
+    if(name.endsWith('/'))continue;
+    const ds=lh+30+dv.getUint16(lh+26,true)+dv.getUint16(lh+28,true),raw=u8.slice(ds,ds+cs);
+    let data;
+    if(meth===0)data=raw.buffer;
+    else if(meth===8)data=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    else continue;
+    out[name.split('/').pop().toLowerCase()]=data;
+  }
+  return out;
+}
+function loadImg(u){return new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u})}
+async function applySkin(buf,remember){
+  const files=await unzip(buf);
+  Object.values(SK.url).forEach(URL.revokeObjectURL);SK.url={};SK.img={};
+  for(const [n,d] of Object.entries(files)){
+    if(/\.(bmp|png|gif|jpg)$/i.test(n)){
+      const t=n.endsWith('.bmp')?'image/bmp':n.endsWith('.png')?'image/png':n.endsWith('.gif')?'image/gif':'image/jpeg';
+      const u=URL.createObjectURL(new Blob([d],{type:t}));const im=await loadImg(u);
+      if(im){SK.url[n]=u;SK.img[n]=im}
+    }
+  }
+  if(!SK.img['main.bmp'])throw new Error('У скіні немає main.bmp');
+  // viscolor.txt
+  SK.vc=DEF_VC.map(c=>`rgb(${c})`);
+  if(files['viscolor.txt']){
+    const ls=new TextDecoder().decode(files['viscolor.txt']).split(/\r?\n/);let k=0;
+    for(const l of ls){const m=l.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);if(m&&k<24)SK.vc[k++]=`rgb(${m[1]},${m[2]},${m[3]})`}
+  }
+  // pledit.txt
+  SK.pl={n:'#00FF00',c:'#FFFFFF',bg:'#000000',sel:'#0000FF',f:'Arial'};
+  if(files['pledit.txt']){
+    const t=new TextDecoder().decode(files['pledit.txt']);
+    const g=k=>{const m=t.match(new RegExp('^\\s*'+k+'\\s*=\\s*(.+?)\\s*$','im'));return m&&m[1]};
+    const col=v=>v&&(v.startsWith('#')?v:'#'+v);
+    SK.pl.n=col(g('Normal'))||SK.pl.n;SK.pl.c=col(g('Current'))||SK.pl.c;SK.pl.bg=col(g('NormalBG'))||SK.pl.bg;SK.pl.sel=col(g('SelectedBG'))||SK.pl.sel;SK.pl.f=g('Font')||SK.pl.f;
+  }
+  document.body.classList.add('skinmode');SK.on=true;buildSkin();
+  try{localStorage.setItem('webamp.skin','1');if(remember!==false)idbSet(buf)}catch(e){}
+}
+async function loadSkinFile(f){
+  try{await applySkin(await f.arrayBuffer())}catch(e){alert('Не вдалося завантажити скін: '+e.message)}
+}
+function exitSkin(){
+  SK.on=false;document.body.classList.remove('skinmode');
+  const r=document.getElementById('skRoot');if(r)r.remove();
+  try{localStorage.removeItem('webamp.skin')}catch(e){}
+}
+/* IndexedDB — запам'ятати останній скін */
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('webamp',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbSet(v){try{const d=await idb();d.transaction('k','readwrite').objectStore('k').put(v,'skin')}catch(e){}}
+async function idbGet(){try{const d=await idb();return await new Promise(r=>{const q=d.transaction('k').objectStore('k').get('skin');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})}catch(e){return null}}
+
+/* ---------- спрайти ---------- */
+function sp(par,file,sx,sy,w,h,x,y,rep){
+  const d=document.createElement('div');
+  Object.assign(d.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',backgroundImage:SK.url[file]?`url(${SK.url[file]})`:'none',backgroundPosition:`-${sx}px -${sy}px`,backgroundRepeat:rep||'no-repeat',imageRendering:'pixelated'});
+  d.set=(a,b)=>{d.style.backgroundPosition=`-${a}px -${b}px`};
+  par.appendChild(d);return d;
+}
+function mkWin(id,w,h){
+  const o=document.createElement('div');o.className='skwin';o.id=id;
+  const z=SK.z,pd={skMain:[20,20],skEq:[20,20+116*z],skPl:[20+275*z+10,20]}[id];
+  const p=SK.pos[id]||pd;
+  o.style.cssText+=`left:${p[0]}px;top:${p[1]}px;width:${w*z}px;height:${h*z}px;`;
+  const i=document.createElement('div');i.className='sin';i.style.cssText=`width:${w}px;height:${h}px;transform:scale(${z})`;
+  o.appendChild(i);o._in=i;$('skRoot').appendChild(o);
+  o.addEventListener('mousedown',()=>o.style.zIndex=++z_);
+  return o;
+}
+let z_=100;
+function dragWin(win,handle){
+  handle.addEventListener('mousedown',e=>{
+    if(e.button)return;const ox=e.clientX-win.offsetLeft,oy=e.clientY-win.offsetTop;
+    const mv=ev=>{const x=ev.clientX-ox,y=ev.clientY-oy;win.style.left=x+'px';win.style.top=y+'px';SK.pos[win.id]=[x,y]};
+    const up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up)};
+    addEventListener('mousemove',mv);addEventListener('mouseup',up);
+  });
+}
+function dragCtl(el,fn,start,end){
+  el.addEventListener('mousedown',e=>{
+    if(e.button)return;e.preventDefault();e.stopPropagation();start&&start();
+    const mv=ev=>{const r=el.getBoundingClientRect();fn((ev.clientX-r.left)/r.width,(ev.clientY-r.top)/r.height)};
+    mv(e);const up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up);end&&end()};
+    addEventListener('mousemove',mv);addEventListener('mouseup',up);
+  });
+}
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const TXT=['ABCDEFGHIJKLMNOPQRSTUVWXYZ"@   ','0123456789….:()-\'!_+\\/[]^&%,=$#','ÅÖÄ?* '];
+function txt(cv,text,off){
+  const g=cv.getContext('2d');g.clearRect(0,0,cv.width,cv.height);const im=SK.img['text.bmp'];if(!im)return;
+  text=String(text).toUpperCase();
+  for(let i=0;i<text.length;i++){
+    const x=i*5-off;if(x<-5||x>cv.width)continue;
+    let r=0,c=28;for(let k=0;k<3;k++){const j=TXT[k].indexOf(text[i]);if(j>=0){r=k;c=j;break}}
+    g.drawImage(im,c*5,r*6,5,6,x,0,5,6);
+  }
+}
+function txtCv(par,x,y,w){const c=document.createElement('canvas');c.width=w;c.height=6;Object.assign(c.style,{position:'absolute',left:x+'px',top:y+'px',imageRendering:'pixelated'});par.appendChild(c);return c}
+function btn(par,file,sx,sy,w,h,x,y,fn,ph){
+  const d=sp(par,file,sx,sy,w,h,x,y);d.style.cursor='pointer';
+  d.onmousedown=e=>{e.stopPropagation();d.set(sx,sy+(ph||18));const u=()=>{d.set(sx,sy);removeEventListener('mouseup',u)};addEventListener('mouseup',u)};
+  d.onclick=fn;return d;
+}
+function tog(par,file,x,y,w,h,pos,get,fn){
+  const d=sp(par,file,pos[0][0],pos[0][1],w,h,x,y);d.style.cursor='pointer';d._p=false;
+  d.onmousedown=e=>{e.stopPropagation();d._p=true;const u=()=>{d._p=false;removeEventListener('mouseup',u)};addEventListener('mouseup',u)};
+  d.onclick=fn;
+  SK.upd.push(()=>{const c=pos[(get()?2:0)+(d._p?1:0)];d.set(c[0],c[1])});return d;
+}
+function hot(par,x,y,w,h,fn,title){const d=document.createElement('div');Object.assign(d.style,{position:'absolute',left:x+'px',top:y+'px',width:w+'px',height:h+'px',cursor:'pointer'});if(title)d.title=title;d.onclick=fn;par.appendChild(d);return d}
+let skRemain=0;
+
+/* ---------- побудова вікон ---------- */
+function buildSkin(){
+  const old=document.getElementById('skRoot');if(old)old.remove();
+  const root=document.createElement('div');root.id='skRoot';root.style.cssText='position:fixed;inset:0;pointer-events:none';document.body.appendChild(root);
+  SK.upd=[];
+  const wins=[];
+  // ---- MAIN ----
+  const W=mkWin('skMain',275,116),M=W._in;W.style.pointerEvents='auto';
+  sp(M,'main.bmp',0,0,275,116,0,0);
+  const tb=sp(M,'titlebar.bmp',27,0,275,14,0,0);tb.style.cursor='move';dragWin(W,tb);
+  btn(M,'cbuttons.bmp',0,0,23,18,16,88,()=>prev());
+  btn(M,'cbuttons.bmp',23,0,23,18,39,88,()=>play());
+  btn(M,'cbuttons.bmp',46,0,23,18,62,88,()=>{audio.paused?play():audio.pause()});
+  btn(M,'cbuttons.bmp',69,0,23,18,85,88,()=>$('bStop').click());
+  btn(M,'cbuttons.bmp',92,0,23,18,108,88,()=>next(false));
+  btn(M,'cbuttons.bmp',114,0,22,16,136,89,()=>$('fileIn').click(),16);
+  tog(M,'shufrep.bmp',164,89,47,15,[[28,0],[28,15],[28,30],[28,45]],()=>shuf,()=>$('bShuf').click());
+  tog(M,'shufrep.bmp',210,89,28,15,[[0,0],[0,15],[0,30],[0,45]],()=>rep,()=>$('bRep').click());
+  tog(M,'shufrep.bmp',219,58,23,12,[[0,61],[46,61],[0,73],[46,73]],()=>SK.show.eq,()=>{SK.show.eq=!SK.show.eq});
+  tog(M,'shufrep.bmp',242,58,23,12,[[23,61],[69,61],[23,73],[69,73]],()=>SK.show.pl,()=>{SK.show.pl=!SK.show.pl});
+  // час
+  const nf=SK.img['numbers.bmp']?'numbers.bmp':'nums_ex.bmp';
+  const dg=[48,60,78,90].map(x=>sp(M,nf,0,0,9,13,x,26));
+  const minus=sp(M,nf,0,0,9,13,36,26);minus.style.background='none';
+  const mline=document.createElement('div');Object.assign(mline.style,{position:'absolute',left:'38px',top:'32px',width:'5px',height:'1px',background:'#00e000',display:'none'});M.appendChild(mline);
+  const tw=hot(M,36,26,60,13,()=>{skRemain^=1;remain=!!skRemain;save()},'Час: пройшло / залишилось');
+  SK.upd.push(()=>{
+    const d=audio.duration,t=audio.currentTime||0,v=skRemain&&isFinite(d)?Math.max(0,d-t):t,m=Math.min(99,Math.floor(v/60)),s=Math.floor(v%60);
+    [Math.floor(m/10),m%10,Math.floor(s/10),s%10].forEach((n,i)=>dg[i].set(n*9,0));
+    mline.style.display=skRemain&&isFinite(d)?'block':'none';
+  });
+  // індикатор
+  const ind=sp(M,'playpaus.bmp',0,0,9,9,26,28);
+  SK.upd.push(()=>ind.set(audio.paused?(audio.currentTime>0&&!audio.ended?9:18):0,0));
+  // моно/стерео
+  const st1=sp(M,'monoster.bmp',0,0,29,12,212,41),mo=sp(M,'monoster.bmp',29,12,27,12,239,41);
+  SK.upd.push(()=>{st1.set(0,audio.paused?12:0)});
+  // назва
+  const tc=txtCv(M,111,24,155);let sc=0,lastT=0,lastTxt='';
+  SK.upd.push(()=>{
+    let s=cur>=0&&list[cur]?`${cur+1}. ${list[cur].name} (${fmt(list[cur].dur)})`:'WEBAMP';
+    if(s.length>31){const now=performance.now();if(now-lastT>120){sc=(sc+1)%((s.length+4)*5);lastT=now}
+      const full=s+'  ***  ';const off=sc%(full.length*5);const rep=full+full;txt(tc,rep,off);}
+    else{txt(tc,s,0)}
+  });
+  const kc=txtCv(M,111,43,15),hc=txtCv(M,156,43,10);let lk='';
+  SK.upd.push(()=>{const k=cur>=0&&list[cur]&&isFinite(list[cur].dur)?String(Math.round(list[cur].file.size*8/list[cur].dur/1000)):'';const h=ctx?String(Math.round(ctx.sampleRate/1000)):'44';if(lk!==k+h){lk=k+h;txt(kc,k.padStart(3,' '),0);txt(hc,h,0)}});
+  // візуалізатор
+  const vcv=document.createElement('canvas');vcv.width=76;vcv.height=16;Object.assign(vcv.style,{position:'absolute',left:'24px',top:'43px',cursor:'pointer'});vcv.onclick=()=>{vm=(vm+1)%3;save()};M.appendChild(vcv);
+  const vg2=vcv.getContext('2d');
+  SK.upd.push(()=>{
+    vg2.fillStyle=SK.vc[0];vg2.fillRect(0,0,76,16);
+    if(!analyser||audio.paused)return;
+    if(vm===0){const d=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(d);
+      for(let i=0;i<19;i++){const idx=Math.floor(Math.pow(i/19,1.6)*d.length*.8)+1,h=Math.round(d[idx]/255*16);
+        for(let y=0;y<h;y++){vg2.fillStyle=SK.vc[17-y];vg2.fillRect(i*4,15-y,3,1)}}}
+    else if(vm===1){const d=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(d);vg2.strokeStyle=SK.vc[18];vg2.beginPath();
+      for(let i=0;i<76;i++){const y=d[Math.floor(i/76*d.length)]/255*15;i?vg2.lineTo(i,y):vg2.moveTo(i,y)}vg2.stroke()}
+  });
+  // позиція
+  const pb=sp(M,'posbar.bmp',0,0,248,10,16,72);let pbDrag=false,pbVal=0;
+  const pth=sp(pb,'posbar.bmp',248,0,29,10,0,0);pth.style.pointerEvents='none';
+  dragCtl(pb,r=>{pbVal=clamp((r*248-14.5)/219)},()=>{pbDrag=true},()=>{pbDrag=false;if(isFinite(audio.duration))audio.currentTime=pbVal*audio.duration});
+  SK.upd.push(()=>{const ok=cur>=0&&isFinite(audio.duration)&&audio.duration>0;pth.style.display=ok?'block':'none';
+    const v=pbDrag?pbVal:ok?audio.currentTime/audio.duration:0;pth.style.left=Math.round(v*219)+'px';pth.set(pbDrag?278:248,0)});
+  // гучність
+  const vo=sp(M,'volume.bmp',0,0,68,13,107,57);const vt=sp(vo,'volume.bmp',15,422,14,11,0,1);vt.style.pointerEvents='none';let vd=false;
+  dragCtl(vo,r=>{const v=clamp((r*68-7)/54);$('vol').value=Math.round(v*100);$('vol').oninput()},()=>vd=true,()=>vd=false);
+  SK.upd.push(()=>{const v=audio.volume;vo.set(0,Math.round(v*27)*15);vt.style.left=Math.round(v*54)+'px';vt.set(vd?0:15,422)});
+  // баланс
+  const bf=SK.url['balance.bmp']?'balance.bmp':'volume.bmp',bx=bf==='balance.bmp'&&SK.img[bf].naturalWidth<68?9:0;
+  const ba=sp(M,bf,bx,0,38,13,177,57);const bt=sp(ba,'volume.bmp',15,422,14,11,0,1);bt.style.pointerEvents='none';let bd=false;
+  dragCtl(ba,r=>{let b=clamp((r*38-7)/24)*2-1;if(Math.abs(b)<.1)b=0;$('bal').value=Math.round(b*100);applyBal();save()},()=>bd=true,()=>bd=false);
+  ba.ondblclick=()=>{$('bal').value=0;applyBal()};
+  SK.upd.push(()=>{const b=$('bal').value/100;ba.set(bx,Math.round(Math.abs(b)*27)*15);bt.style.left=Math.round((b+1)/2*24)+'px';bt.set(bd?0:15,422)});
+  wins.push(W);
+
+  // ---- EQ ----
+  const E=mkWin('skEq',275,116),Q=E._in;E.style.pointerEvents='auto';
+  sp(Q,'eqmain.bmp',0,0,275,116,0,0);
+  const et=sp(Q,'eqmain.bmp',0,134,275,14,0,0);et.style.cursor='move';dragWin(E,et);
+  tog(Q,'eqmain.bmp',14,18,25,12,[[10,119],[128,119],[69,119],[187,119]],()=>eqOn,()=>$('eqOn').click());
+  let auto=false;tog(Q,'eqmain.bmp',39,18,33,12,[[36,119],[154,119],[95,119],[213,119]],()=>auto,()=>{auto=!auto});
+  btn(Q,'eqmain.bmp',224,164,44,12,217,18,()=>{const k=Object.keys(PRESETS);const i=(k.indexOf($('eqPre').value)+1)%k.length;$('eqPre').value=k[i];$('eqPre').onchange()},12);
+  const gc=document.createElement('canvas');gc.width=113;gc.height=19;Object.assign(gc.style,{position:'absolute',left:'86px',top:'17px'});Q.appendChild(gc);const gg=gc.getContext('2d');
+  const gimg=SK.img['eqmain.bmp'];
+  SK.upd.push(()=>{gg.clearRect(0,0,113,19);if(gimg)gg.drawImage(gimg,0,294,113,19,0,0,113,19);
+    gg.strokeStyle='#e8c820';gg.beginPath();eqVals().forEach((v,i)=>{const x=2+i*10.5,y=9.5-(eqOn?v:0)*8/12;i?gg.lineTo(x,y):gg.moveTo(x,y)});gg.stroke()});
+  const ctl=[[21,$('pre')],...[...document.querySelectorAll('.band')].map((e,i)=>[78+18*i,e])];
+  ctl.forEach(([x,inp])=>{
+    const bg=sp(Q,'eqmain.bmp',13,164,14,63,x,38),th=sp(bg,'eqmain.bmp',0,164,11,11,1,0);th.style.pointerEvents='none';let dd=false;
+    dragCtl(bg,(rx,ry)=>{const r=clamp((ry*63-5.5)/52);inp.value=Math.round((12-r*24)*2)/2;inp.dispatchEvent(new Event('input'))},()=>dd=true,()=>dd=false);
+    bg.ondblclick=()=>{inp.value=0;inp.dispatchEvent(new Event('input'))};
+    SK.upd.push(()=>{const g=+inp.value,f=Math.round((g+12)/24*27);bg.set(13+(f%14)*15,164+Math.floor(f/14)*65);th.style.top=Math.round((12-g)/24*52)+'px';th.set(0,dd?176:164)});
+  });
+  wins.push(E);
+
+  // ---- PLAYLIST ----
+  const P=mkWin('skPl',275,232),L=P._in;P.style.pointerEvents='auto';
+  const f='pledit.bmp';
+  sp(L,f,0,0,25,20,0,0);sp(L,f,127,0,25,20,25,0,'repeat-x').style.width='62px';sp(L,f,26,0,100,20,87,0);
+  const tf=sp(L,f,127,0,25,20,187,0,'repeat-x');tf.style.width='63px';sp(L,f,153,0,25,20,250,0);
+  const hdl=document.createElement('div');Object.assign(hdl.style,{position:'absolute',left:'0',top:'0',width:'275px',height:'20px',cursor:'move'});L.appendChild(hdl);dragWin(P,hdl);
+  sp(L,f,0,42,12,29,0,20,'repeat-y').style.height='174px';sp(L,f,31,42,20,29,255,20,'repeat-y').style.height='174px';
+  sp(L,f,0,72,125,38,0,194);sp(L,f,126,72,150,38,125,194);
+  const area=document.createElement('div');area.className='skpl';Object.assign(area.style,{left:'12px',top:'20px',width:'243px',height:'174px',background:SK.pl.bg,color:SK.pl.n,fontFamily:`"${SK.pl.f}",Arial,sans-serif`});L.appendChild(area);
+  let sig='';
+  const draw=()=>{area.innerHTML=list.map((t,i)=>`<div class="r" data-i="${i}" style="${sel.has(i)?'background:'+SK.pl.sel+';':''}${i===cur?'color:'+SK.pl.c:''}"><span>${i+1}. ${esc(t.name)}</span><span>${fmt(t.dur)}</span></div>`).join('')};
+  SK.upd.push(()=>{const s=list.length+'|'+cur+'|'+[...sel]+'|'+list.reduce((a,t)=>a+(isFinite(t.dur)?1:0),0);if(s!==sig){sig=s;draw()}});
+  area.onclick=e=>{const r=e.target.closest('.r');if(!r)return;const i=+r.dataset.i;
+    if(e.ctrlKey||e.metaKey){sel.has(i)?sel.delete(i):sel.add(i)}else if(e.shiftKey&&last>=0){sel.clear();for(let k=Math.min(i,last);k<=Math.max(i,last);k++)sel.add(k)}else sel=new Set([i]);last=i};
+  area.ondblclick=e=>{const r=e.target.closest('.r');if(r)play(+r.dataset.i)};
+  hot(L,11,206,25,18,()=>$('fileIn').click(),'Додати файли');
+  hot(L,40,206,25,18,()=>removeSel(),'Видалити');
+  hot(L,69,206,25,18,()=>{sel=new Set(list.keys())},'Вибрати все');
+  hot(L,98,206,25,18,()=>$('plSort').click(),'Сортувати A–Z');
+  hot(L,127,206,25,18,()=>$('plDir').click(),'Додати теку');
+  wins.push(P);
+  SK.upd.push(()=>{E.style.display=SK.show.eq?'block':'none';P.style.display=SK.show.pl?'block':'none'});
+}
+(function loop(){requestAnimationFrame(loop);if(SK.on)for(const f of SK.upd)f()})();
+
+/* ---------- контекстне меню ---------- */
+const menu=document.createElement('div');menu.id='skmenu';document.body.appendChild(menu);
+function showMenu(x,y,items){
+  menu.innerHTML='';items.forEach(it=>{if(it==='-'){menu.appendChild(document.createElement('hr'));return}
+    const d=document.createElement('div');d.textContent=it[0];d.onclick=()=>{menu.style.display='none';it[1]()};menu.appendChild(d)});
+  menu.style.left=Math.min(x,innerWidth-200)+'px';menu.style.top=Math.min(y,innerHeight-menu.childElementCount*26)+'px';menu.style.display='block';
+}
+addEventListener('mousedown',e=>{if(!menu.contains(e.target))menu.style.display='none'});
+addEventListener('contextmenu',e=>{
+  if(!e.target.closest('.skwin'))return;e.preventDefault();
+  const zs=[1,2,3].map(z=>[(SK.z===z?'✓ ':'   ')+'Масштаб ×'+z,()=>{SK.z=z;SK.pos={};buildSkin()}]);
+  showMenu(e.clientX,e.clientY,[['Завантажити скін (.wsz)…',()=>$('skIn').click()],['Відкрити аудіофайли…',()=>$('fileIn').click()],'-',...zs,'-',['Стандартний інтерфейс',exitSkin]]);
+});
+$('skIn').onchange=e=>{if(e.target.files[0])loadSkinFile(e.target.files[0]);e.target.value=''};
+$('bSkinT').onclick=()=>$('skIn').click();
+/* відновити скін після перезавантаження */
+(async()=>{try{if(localStorage.getItem('webamp.skin')){const b=await idbGet();if(b)await applySkin(b,false)}}catch(e){}})();
 </script>
 </body>
 </html>
